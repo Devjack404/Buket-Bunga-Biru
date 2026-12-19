@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buket bunga biru</title>
+<meta name="claude:search" content="Animasi 3D buket bunga biru yang tersusun dari ribuan partikel cahaya. Partikel berkumpul membentuk mawar biru, lily biru, bunga kecil dan kertas pembungkus, sementara kupu-kupu biru terbang di sekitarnya. Bisa diputar dengan jari dan diulang. Mirip animasi point cloud bunga yang sering viral.">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#0b1838 0%,#040817 55%,#010208 100%);color:#e6eeff;font:16px/1.5 Georgia,"Times New Roman",serif}
+canvas{display:block;touch-action:none}
+#cap{position:fixed;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom));text-align:center;pointer-events:none;opacity:0;transition:opacity 2s}
+#cap h1{margin:0;font-size:clamp(26px,6vw,44px);font-style:italic;font-weight:400;letter-spacing:.02em;text-shadow:0 0 18px #3d7bff}
+#cap p{margin:4px 0 0;font-size:14px;color:#9fb6e8}
+#re{position:fixed;top:14px;right:14px;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #3a5aa8;background:#0c1a3acc;color:#cfe0ff;font:15px Georgia,serif;cursor:pointer}
+#re:focus-visible{outline:2px solid #8fb4ff;outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:#7f9bd6;font-style:italic}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="load">Menyusun bunga…</div>
+<button id="re" type="button">Ulangi</button>
+<div id="cap"><h1>Untukmu</h1><p>geser untuk memutar</p></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const TAU = Math.PI * 2, GOLD = Math.PI * (3 - Math.sqrt(5));
+const mobile = Math.min(innerWidth, innerHeight) < 700;
+const D = mobile ? 0.8 : 1.0;
+const R = Math.random;
+const mix = (a, b, t) => a + (b - a) * t;
+const mix3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function frame(ax) {
+  const h = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const u = norm(cross(h, ax)); return [u, cross(ax, u)];
+}
+
+/* ---------- point buffers ---------- */
+const P = [], C = [], S = [];
+function add(p, c, s) { P.push(p[0], p[1], p[2]); C.push(c[0], c[1], c[2]); S.push(s); }
+function place(base, u, v, ax, x, y, z) {
+  return [base[0] + u[0] * x + v[0] * y + ax[0] * z, base[1] + u[1] * x + v[1] * y + ax[1] * z, base[2] + u[2] * x + v[2] * y + ax[2] * z];
+}
+
+/* ---------- palettes ---------- */
+const ROSES = [
+  { dark: [0.02, 0.07, 0.32], light: [0.42, 0.68, 1.0] },   // biru royal
+  { dark: [0.08, 0.08, 0.40], light: [0.66, 0.72, 1.0] },   // periwinkle
+  { dark: [0.01, 0.12, 0.30], light: [0.45, 0.85, 1.0] },   // biru langit
+];
+const WHITE = [0.96, 0.98, 1.0];
+
+/* ---------- rose ---------- */
+function rose(base, ax, size, pal, spin) {
+  const [u, v] = frame(ax);
+  const N = 17;
+  for (let k = 0; k < N; k++) {
+    const q = k / (N - 1);
+    const a = k * GOLD + spin;
+    const L = size * (0.22 + 0.78 * q);
+    const span = 0.9 + 1.0 * q;
+    const phi0 = mix(0.08, 1.05, q), curl = mix(0.05, 1.0, q);
+    const ns = Math.max(6, Math.round(30 * D * (0.35 + 0.65 * q)));
+    const nu = Math.max(5, Math.round(18 * D * (0.4 + 0.6 * q)));
+    for (let i = 0; i < ns; i++) for (let j = 0; j < nu; j++) {
+      const s = (i + R()) / ns, w = ((j + R()) / nu) * 2 - 1;
+      const phi = phi0 + curl * s * s * 0.8;
+      const wf = Math.pow(Math.sin(Math.PI * Math.min(0.12 + s * 0.78, 1)), 0.55);
+      const th = a + w * span * 0.5 * wf;
+      let rho = 0.02 * size + L * s * Math.sin(phi) * (1 - 0.07 * w * w);
+      let z = L * s * Math.cos(phi) + 0.06 * L * w * w * (1 - q) - 0.15 * size * q;
+      let t = 0.05 + 0.5 * s * s + 0.2 * q + 0.35 * sst(0.8, 1, s);
+      const shade = mix(0.4, 1.1, sst(0, 1, s * 0.8 + q * 0.4)) * (0.7 + 0.3 * Math.cos(w * 1.4));
+      let c = mix3(pal.dark, pal.light, Math.min(1, t));
+      c = c.map(x => x * shade * (0.92 + 0.16 * R()));
+      add(place(base, u, v, ax, rho * Math.cos(th), rho * Math.sin(th), z), c, 0.026);
+    }
+  }
+}
+
+/* ---------- lily ---------- */
+function lily(base, ax, size, spin) {
+  const [u, v] = frame(ax);
+  const mid = [0.22, 0.48, 1.0], tip = [0.08, 0.2, 0.78], spot = [0.03, 0.05, 0.25];
+  for (let p = 0; p < 6; p++) {
+    const a = spin + p * Math.PI / 3, inner = p % 2;
+    const L = size * (inner ? 0.92 : 1.0), W = size * (inner ? 0.21 : 0.17);
+    const M = 40, path = [];
+    let rho = 0.03 * size, z = 0;
+    for (let i = 0; i <= M; i++) {
+      const s = i / M, phi = 0.38 + 1.55 * Math.pow(s, 1.7);
+      path.push([rho, z]); rho += L / M * Math.sin(phi); z += L / M * Math.cos(phi);
+    }
+    const ns = Math.round(58 * D), nu = Math.round(17 * D);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (let i = 0; i < ns; i++) for (let j = 0; j < nu; j++) {
+      const s = Math.min(0.999, (i + R()) / ns), w = ((j + R()) / nu) * 2 - 1;
+      const f = s * M, i0 = Math.floor(f), fr = f - i0;
+      const pr = mix(path[i0][0], path[i0 + 1][0], fr), pz = mix(path[i0][1], path[i0 + 1][1], fr);
+      const width = W * Math.pow(Math.sin(Math.PI * s), 0.75) * (0.35 + 0.65 * sst(0, 0.25, s));
+      const hw = width * w;
+      const lz = pz - Math.abs(w) * width * 0.35 + 0.02 * size * Math.sin(s * 22) * w * w;
+      let c = mix3(WHITE, mid, sst(0.04, 0.42, s));
+      c = mix3(c, tip, sst(0.62, 1, s));
+      c = mix3(c, WHITE, sst(0.72, 1, Math.abs(w)) * 0.55);
+      c = mix3(c, [0.75, 0.88, 1], (1 - sst(0, 0.2, Math.abs(w))) * 0.45 * (1 - sst(0.5, 0.8, s)));
+      if (s > 0.12 && s < 0.62 && Math.abs(w) < 0.7 && R() < 0.06) c = spot;
+      const sh = 0.8 + 0.2 * (1 - Math.abs(w));
+      c = c.map(x => x * sh * (0.93 + 0.14 * R()));
+      add(place(base, u, v, ax, pr * ca - hw * sa, pr * sa + hw * ca, lz), c, 0.024);
+    }
+  }
+  // stamens + pistil
+  for (let k = 0; k < 7; k++) {
+    const pis = k === 6, a = spin + k * TAU / 6 + 0.5;
+    const len = size * (pis ? 0.62 : 0.55), out = pis ? 0.02 : 0.32;
+    const n = Math.round(26 * D);
+    for (let i = 0; i < n; i++) {
+      const t = i / n, r = len * out * t * t * 1.4;
+      add(place(base, u, v, ax, r * Math.cos(a), r * Math.sin(a), len * t), [0.75, 0.88, 0.82], 0.016);
+    }
+    const r = len * out * 1.4, end = place(base, u, v, ax, r * Math.cos(a), r * Math.sin(a), len);
+    const col = pis ? [0.55, 0.8, 0.6] : [1.0, 0.78, 0.35];
+    for (let i = 0; i < 26; i++) {
+      add([end[0] + (R() - 0.5) * 0.05, end[1] + (R() - 0.5) * 0.05, end[2] + (R() - 0.5) * 0.05], col.map(x => x * (0.8 + 0.3 * R())), 0.022);
+    }
+  }
+}
+
+/* ---------- small 5-petal flower ---------- */
+function floret(base, ax, size) {
+  const [u, v] = frame(ax), n = Math.round(110 * D);
+  const sky = R() < 0.5 ? [0.45, 0.72, 1] : [0.6, 0.66, 1];
+  for (let i = 0; i < n; i++) {
+    const th = R() * TAU, lim = size * (0.5 + 0.5 * Math.pow(Math.abs(Math.cos(2.5 * th)), 0.6));
+    const r = Math.sqrt(R()) * lim;
+    const c = r < size * 0.22 ? [1, 0.93, 0.6] : mix3(sky, [0.85, 0.92, 1], r / size * 0.3);
+    add(place(base, u, v, ax, r * Math.cos(th), r * Math.sin(th), r * r * 1.2), c.map(x => x * (0.85 + 0.2 * R())), 0.02);
+  }
+}
+
+/* ---------- leaf ---------- */
+function leaf(base, dir, len) {
+  const ax = dir, [u, v] = frame(ax), ns = Math.round(36 * D), nu = Math.round(9 * D);
+  for (let i = 0; i < ns; i++) for (let j = 0; j < nu; j++) {
+    const s = (i + R()) / ns, w = ((j + R()) / nu) * 2 - 1;
+    const wid = len * 0.2 * Math.sin(Math.PI * s);
+    const c = mix3([0.03, 0.18, 0.12], [0.2, 0.45, 0.32], 0.3 + 0.5 * (1 - Math.abs(w)) * s);
+    add(place(base, u, v, ax, w * wid, -len * 0.35 * s * s + Math.abs(w) * wid * 0.3, len * s), c, 0.028);
+  }
+}
+
+/* ---------- bouquet layout ---------- */
+const DC = [0, 1.3, 0], DR = 1.55;
+const flowers = [];
+{
+  const N = 60;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i + 0.5) / N * 2, r = Math.sqrt(1 - y * y), th = i * GOLD;
+    if (y < 0.27) continue;
+    flowers.push([r * Math.cos(th), y, r * Math.sin(th)]);
+  }
+}
+// dark inner filler so gaps aren't empty
+for (let i = 0; i < 7000 * D; i++) {
+  const d = norm([R() * 2 - 1, R() * 1.3, R() * 2 - 1]); if (d[1] < 0.15) continue;
+  const rr = DR * (0.8 + 0.12 * R());
+  add([DC[0] + d[0] * rr, DC[1] + d[1] * rr, DC[2] + d[2] * rr], [0.02, 0.05 + 0.04 * R(), 0.1], 0.05);
+}
+flowers.forEach((d, i) => {
+  const isLily = i % 3 === 1;
+  const ax = norm([d[0], d[1] + 0.35, d[2]]);
+  const base = [DC[0] + d[0] * DR * (isLily ? 0.95 : 0.98), DC[1] + d[1] * DR * (isLily ? 0.95 : 0.98), DC[2] + d[2] * DR * (isLily ? 0.95 : 0.98)];
+  if (isLily) lily(base, ax, 0.95 + 0.1 * R(), R() * TAU);
+  else rose(base, ax, 0.64 + 0.08 * R(), ROSES[i % 3], R() * TAU);
+});
+// florets + baby's breath in the gaps
+{
+  const N = 220;
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i + 0.5) / N * 2, r = Math.sqrt(1 - y * y), th = i * GOLD;
+    if (y < 0.2) continue;
+    const d = [r * Math.cos(th), y, r * Math.sin(th)];
+    const near = flowers.some(f => Math.hypot(f[0] - d[0], f[1] - d[1], f[2] - d[2]) < 0.2);
+    const base = [DC[0] + d[0] * DR * 1.0, DC[1] + d[1] * DR * 1.0, DC[2] + d[2] * DR * 1.0];
+    if (!near) floret(base, norm([d[0], d[1] + 0.3, d[2]]), 0.09);
+    else if (R() < 0.5) for (let k = 0; k < 14; k++)
+      add([base[0] + (R() - 0.5) * 0.25, base[1] + 0.12 + (R() - 0.5) * 0.25, base[2] + (R() - 0.5) * 0.25], WHITE, 0.03);
+  }
+}
+for (let i = 0; i < 14; i++) {
+  const a = i / 14 * TAU + R() * 0.2, y = 0.12 + 0.12 * R();
+  const d = norm([Math.cos(a), y, Math.sin(a)]);
+  leaf([DC[0] + d[0] * DR * 0.92, DC[1] + d[1] * DR * 0.92, DC[2] + d[2] * DR * 0.92], norm([d[0], 0.25, d[2]]), 0.75 + 0.2 * R());
+}
+
+/* ---------- wrapping paper ---------- */
+const TIE = -1.3;
+const PAPERS = [[0.62, 0.68, 0.86], [0.36, 0.44, 0.8], [0.1, 0.14, 0.38]];
+for (let layer = 0; layer < 3; layer++) {
+  const corners = 7, turn = layer * 0.33, Rt = 1.85 - 0.15 * layer, H = 2.3 - 0.1 * layer;
+  const na = Math.round(260 * D), ns = Math.round(56 * D);
+  for (let i = 0; i < na; i++) for (let j = 0; j < ns; j++) {
+    const a = (i + R()) / na * TAU, s = (j + R()) / ns;
+    const wedge = Math.abs(((a / TAU * corners + turn) % 1) * 2 - 1);
+    const pleat = Math.sin(a * corners * 3 + layer * 1.7);
+    const r = (0.3 + (Rt - 0.3) * Math.pow(s, 0.9)) * (1 + 0.035 * pleat) + 0.04 * layer * s;
+    const y = TIE + s * H + Math.pow(s, 3) * (1 - wedge) * 0.55;
+    const tone = (0.72 + 0.28 * (0.5 + 0.5 * pleat)) * mix(0.55, 1, s);
+    const c = PAPERS[layer].map(x => x * tone * (0.95 + 0.1 * R()));
+    add([r * Math.sin(a), y, r * Math.cos(a)], c, 0.068);
+  }
+}
+// skirt below the tie
+for (let i = 0; i < 4200 * D; i++) {
+  const a = R() * TAU, s = R(), pleat = Math.sin(a * 21);
+  const r = (0.3 + 0.32 * s) * (1 + 0.06 * pleat);
+  add([r * Math.sin(a), TIE - s * 0.85, r * Math.cos(a)], PAPERS[0].map(x => x * (0.7 + 0.2 * pleat) * mix(1, 0.75, s)), 0.04);
+}
+/* ---------- ribbon + bow ---------- */
+const satin = t => mix3([0.72, 0.8, 0.98], [1, 1, 1], 0.5 + 0.5 * Math.sin(t));
+for (let i = 0; i < 2600 * D; i++) {
+  const a = R() * TAU, h = (R() - 0.5) * 0.14;
+  add([0.33 * Math.sin(a), TIE + h, 0.33 * Math.cos(a)], satin(a * 3), 0.026);
+}
+for (const sg of [-1, 1]) {
+  for (let i = 0; i < 2200 * D; i++) {           // loops
+    const t = R() * TAU, w = (R() - 0.5) * 0.1;
+    const x = sg * (0.05 + 0.24 * (1 - Math.cos(t)) / 2 * 1.6), y = TIE + 0.03 + 0.13 * Math.sin(t);
+    add([x, y + w * 0.3, 0.36 + w + 0.05 * Math.sin(t)], satin(t * 2 + sg), 0.024);
+  }
+  for (let i = 0; i < 1300 * D; i++) {           // tails
+    const s = R(), w = (R() - 0.5) * 0.09;
+    add([sg * (0.06 + 0.28 * s) + w, TIE - 0.05 - 0.75 * s, 0.38 + 0.05 * Math.sin(s * 9)], satin(s * 8), 0.024);
+  }
+}
+for (let i = 0; i < 300; i++) add([(R() - 0.5) * 0.1, TIE + (R() - 0.5) * 0.12, 0.37], [0.95, 0.97, 1], 0.026);
+
+/* ---------- three.js scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+const group = new THREE.Group(); scene.add(group);
+
+const n = S.length, start = new Float32Array(n * 3), delay = new Float32Array(n);
+for (let i = 0; i < n; i++) {
+  const d = norm([R() * 2 - 1, R() * 2 - 1, R() * 2 - 1]), rr = 5 + R() * 7;
+  start[i * 3] = d[0] * rr; start[i * 3 + 1] = d[1] * rr; start[i * 3 + 2] = d[2] * rr;
+  delay[i] = 0.2 + (P[i * 3 + 1] + 2.2) / 5.4 * 2.4 + R() * 0.9;
+}
+const geo = new THREE.BufferGeometry();
+geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+geo.setAttribute('aColor', new THREE.Float32BufferAttribute(C, 3));
+geo.setAttribute('aSize', new THREE.Float32BufferAttribute(S, 1));
+geo.setAttribute('aStart', new THREE.BufferAttribute(start, 3));
+geo.setAttribute('aDelay', new THREE.BufferAttribute(delay, 1));
+const uni = { uTime: { value: 0 }, uScale: { value: 500 } };
+const mat = new THREE.ShaderMaterial({
+  uniforms: uni,
+  vertexShader: `
+    attribute vec3 aColor; attribute vec3 aStart; attribute float aSize; attribute float aDelay;
+    uniform float uTime, uScale; varying vec3 vC;
+    void main(){
+      float t = clamp((uTime - aDelay) / 2.4, 0.0, 1.0);
+      float e = 1.0 - pow(1.0 - t, 3.0);
+      vec3 p = mix(aStart, position, e);
+      float sw = (1.0 - e) * 4.0, c = cos(sw), s = sin(sw);
+      p.xz = mat2(c, -s, s, c) * p.xz;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(aSize * uScale / -mv.z * mix(0.45, 1.0, e), 1.0, mix(5.0, 64.0, e));
+      float tw = 1.0 + 0.12 * sin(uTime * 3.0 + aDelay * 40.0);
+      vC = aColor * mix(1.5, tw, e);
+    }`,
+  fragmentShader: `
+    varying vec3 vC;
+    void main(){
+      vec2 d = gl_PointCoord - 0.5; float r = length(d);
+      if (r > 0.5) discard;
+      gl_FragColor = vec4(vC * (1.08 - r * 0.6), 1.0);
+    }`,
+});
+group.add(new THREE.Points(geo, mat));
+
+/* ---------- sparkle dust ---------- */
+const DN = 700, dpos = new Float32Array(DN * 3), dph = new Float32Array(DN);
+for (let i = 0; i < DN; i++) { dpos[i * 3] = (R() - 0.5) * 7; dpos[i * 3 + 1] = (R() - 0.3) * 6; dpos[i * 3 + 2] = (R() - 0.5) * 7; dph[i] = R() * 10; }
+const dgeo = new THREE.BufferGeometry();
+dgeo.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+dgeo.setAttribute('aPh', new THREE.BufferAttribute(dph, 1));
+const dmat = new THREE.ShaderMaterial({
+  uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute float aPh; uniform float uTime, uScale; varying float vA;
+    void main(){ vec3 p = position; p.y = mod(p.y + uTime * 0.15 + 3.0, 7.0) - 2.5;
+      p.x += sin(uTime * 0.5 + aPh) * 0.2;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+      vA = 0.5 + 0.5 * sin(uTime * 2.0 + aPh * 3.0);
+      gl_PointSize = 0.06 * uScale / -mv.z; }`,
+  fragmentShader: `varying float vA; void main(){ float r = length(gl_PointCoord - 0.5);
+      float g = smoothstep(0.5, 0.0, r); gl_FragColor = vec4(vec3(0.55, 0.75, 1.0) * g * vA, g * vA); }`,
+});
+scene.add(new THREE.Points(dgeo, dmat));
+
+/* ---------- butterflies ---------- */
+function makeWing() {
+  const pts = [], col = [];
+  let tries = 0;
+  while (pts.length < 1100 * 3 * D && tries++ < 20000) {
+    const x = R() * 0.9, y = R() * 1.1 - 0.55;
+    const fx = (x - 0.42) / 0.44, fy = (y - 0.18) / 0.3;               // forewing
+    const hx = (x - 0.3) / 0.3, hy = (y + 0.2) / 0.27;                  // hindwing
+    const inF = fx * fx + fy * fy < 1 && y > -0.05 + x * 0.05, inH = hx * hx + hy * hy < 1;
+    if (!inF && !inH) continue;
+    const e = inF ? Math.sqrt(fx * fx + fy * fy) : Math.sqrt(hx * hx + hy * hy);
+    let c = mix3([0.02, 0.15, 0.6], [0.2, 0.8, 1.0], sst(0.1, 0.7, e));
+    if (e > 0.85) c = [0.02, 0.03, 0.08];
+    if (e > 0.88 && R() < 0.25) c = [0.9, 0.95, 1];
+    pts.push(x, y); col.push(...c.map(k => k * (0.9 + 0.2 * R())));
+  }
+  return { pts, col };
+}
+function butterfly(scale) {
+  const w = makeWing(), m = w.pts.length / 2, nb = 60, tot = m * 2 + nb;
+  const pos = new Float32Array(tot * 3), col = new Float32Array(tot * 3);
+  for (let i = 0; i < m; i++) for (let s = 0; s < 2; s++) col.set(w.col.slice(i * 3, i * 3 + 3), (i * 2 + s) * 3);
+  for (let i = 0; i < nb; i++) col.set([0.05, 0.06, 0.12], (m * 2 + i) * 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  const mt = new THREE.ShaderMaterial({
+    uniforms: uni,
+    vertexShader: `attribute vec3 aColor; uniform float uScale; varying vec3 vC;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+      gl_PointSize = max(1.0, 0.022 * uScale / -mv.z); vC = aColor * 1.3; }`,
+    fragmentShader: `varying vec3 vC; void main(){ if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(vC, 1.0); }`,
+  });
+  const obj = new THREE.Points(g, mt);
+  obj.scale.setScalar(scale);
+  scene.add(obj);
+  return {
+    obj, update(flap) {
+      const cf = Math.cos(flap), sf = Math.sin(flap);
+      for (let i = 0; i < m; i++) {
+        const x = w.pts[i * 2], y = w.pts[i * 2 + 1];
+        pos.set([x * cf, x * sf, -y], i * 6);
+        pos.set([-x * cf, x * sf, -y], i * 6 + 3);
+      }
+      for (let i = 0; i < nb; i++) pos.set([(R() - 0.5) * 0.04, 0, (i / nb - 0.6) * 0.75], (m * 2 + i) * 3);
+      g.attributes.position.needsUpdate = true;
+    }
+  };
+}
+const flies = [butterfly(0.85), butterfly(0.65)];
+
+/* ---------- interaction ---------- */
+let rotY = 0, rotX = 0.28, velY = 0.15, drag = null, dist = 9;
+const el = renderer.domElement;
+el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture(e.pointerId); });
+el.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
+  rotY += dx * 0.008; rotX = Math.max(-0.4, Math.min(0.7, rotX + dy * 0.005)); velY = dx * 0.4;
+});
+addEventListener('pointerup', () => { drag = null; });
+el.addEventListener('wheel', e => { dist = Math.max(5, Math.min(14, dist + e.deltaY * 0.004)); }, { passive: true });
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h;
+  dist = w < h ? 10.5 + (h / w - 1) * 3 : 8.6;
+  camera.updateProjectionMatrix();
+  uni.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+}
+addEventListener('resize', resize); resize();
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t0 = performance.now() - (reduce ? 10000 : 0);
+const cap = document.getElementById('cap');
+document.getElementById('re').addEventListener('click', () => { t0 = performance.now(); cap.style.opacity = 0; });
+document.getElementById('load').remove();
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000; uni.uTime.value = t;
+  if (!drag) { velY = mix(velY, 0.15, 0.02); rotY += velY * dt * (reduce ? 0 : 1); }
+  group.rotation.set(rotX, rotY, 0);
+  camera.position.set(0, 0.6, dist); camera.lookAt(0, 0.35, 0);
+  if (t > 6.5) cap.style.opacity = 1;
+
+  flies.forEach((f, k) => {
+    const w = k ? 0.33 : 0.25, ph = k ? 2.4 : 0, rad = k ? 2.4 : 2.9;
+    const a = t * w + ph, a2 = a + 0.01;
+    const p = [rad * Math.cos(a), 2.7 + 0.5 * Math.sin(t * (0.7 + k * 0.2) + ph), rad * Math.sin(a) * (k ? 0.8 : 1)];
+    const q = [rad * Math.cos(a2), 2.7 + 0.5 * Math.sin((t + 0.04) * (0.7 + k * 0.2) + ph), rad * Math.sin(a2) * (k ? 0.8 : 1)];
+    const fade = sst(3, 5, t);
+    f.obj.position.set(mix(p[0] * 3, p[0], fade), mix(p[1] + 4, p[1], fade), mix(p[2] * 3, p[2], fade));
+    f.obj.lookAt(q[0], q[1], q[2]);
+    f.obj.rotateX(-0.35);
+    f.update(0.25 + 0.95 * Math.abs(Math.sin(t * (k ? 9 : 7.5))));
+  });
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
